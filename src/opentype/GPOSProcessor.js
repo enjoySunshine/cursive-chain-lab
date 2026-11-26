@@ -377,15 +377,36 @@ export default class GPOSProcessor extends OTProcessor {
     this.fixMarkAttachment();
   }
 
-  fixCursiveAttachment(i) {
-    let glyph = this.glyphs[i];
-    if (glyph.cursiveAttachment != null) {
-      let j = glyph.cursiveAttachment;
+  fixCursiveAttachment(startIndex) {
+    let glyph = this.glyphs[startIndex];
+    if (glyph.cursiveAttachment == null) {
+      return;
+    }
 
-      glyph.cursiveAttachment = null;
-      this.fixCursiveAttachment(j);
+    // Resolve the chain on the heap. Nastaliq runs can contain thousands of
+    // cursive links, and following them recursively can overflow the stack.
+    // Clear links while walking so an already-resolved attachment (or a
+    // malformed cycle) terminates the walk exactly as the nulled links made
+    // recursive re-entry terminate.
+    const chain = [];
+    let index = startIndex;
+    while (index != null) {
+      let current = this.glyphs[index];
+      let nextIndex = current.cursiveAttachment;
+      if (nextIndex == null) {
+        break;
+      }
 
-      this.positions[i].yOffset += this.positions[j].yOffset;
+      chain.push([index, nextIndex]);
+      current.cursiveAttachment = null;
+      index = nextIndex;
+    }
+
+    // Apply from the terminal attachment backward, matching the previous
+    // recursive post-order accumulation of y offsets.
+    for (let i = chain.length - 1; i >= 0; i--) {
+      let [currentIndex, nextIndex] = chain[i];
+      this.positions[currentIndex].yOffset += this.positions[nextIndex].yOffset;
     }
   }
 
